@@ -154,6 +154,21 @@ costing a production deploy.)
 - `android/app/src/main/assets/adi-registration.properties` holds the Android developer verification snippet for
   `app.aboveground` (proof of package ownership; not secret). It's a one-time check per package and key; keep the file.
 
+## 3b. iOS signing and TestFlight uploads
+
+- iOS builds can't be made in the Claude sandbox or the device shell (both Linux). The "Native builds" workflow
+  archives a signed build on GitHub's Mac runner and uploads it to App Store Connect / TestFlight on every push to
+  `main`, every manual run (Actions → Native builds → Run workflow) and pull requests labelled `testflight`.
+- Signing is automatic (`-allowProvisioningUpdates`, team `BR5Q47PSAA`) using an App Store Connect API key with the
+  **Admin** role (Users and Access → Integrations → App Store Connect API → Team Keys). Chad adds its secrets himself:
+  `ASC_KEY_ID` (Key ID), `ASC_ISSUER_ID` (Issuer ID), `ASC_KEY_P8` (the whole text of the downloaded `.p8` file,
+  including the BEGIN/END lines). The step is skipped with a notice until all three exist.
+- Build numbers: the version's base (`CURRENT_PROJECT_VERSION`, e.g. 20001 for 2.0.1) plus `.` and the workflow run
+  number, e.g. `20001.42`, so every upload is unique. The App Store version (MARKETING_VERSION) must match a version
+  page that is still editable in App Store Connect.
+- The app icon on App Store Connect comes from the uploaded build (asset catalog `AppIcon`, one 1024×1024 opaque PNG);
+  there's nothing to upload by hand.
+
 ## 4. Previews and testing
 
 - **Every pull request** gets a comment, updated on each push, with:
@@ -167,8 +182,7 @@ costing a production deploy.)
   sign in there. Check the version label, the console, and that session events reach Supabase.
 - **Local checks in the sandbox:** `npm run build`, then `npx vite preview` with Playwright and route-mocked
   Supabase responses (there's no network to Supabase).
-- **Later:** once the developer accounts exist, add a signed release workflow (fastlane) that uploads to
-  TestFlight and Google Play internal testing.
+- **TestFlight:** see section 3b. Google Play internal testing uploads are still to do (needs a Play service account).
 
 ## 5. Store release (not set up yet)
 
@@ -229,7 +243,8 @@ Human Tasks doc: https://claude.ai/artifact/Uov4eGeBoRhFziy9vH6qYk. Keep it in s
 - [ ] Universal Links / App Links for `aboveground.app/sync` (needs the Apple Team ID and the Play app-signing SHA-256).
 - [x] Sync code (12 words + QR) and delete-my-data (1.7.0).
 - [x] Tip jar (1.8.0). Goes live per platform once the store products / web payment links exist (see below).
-- [ ] Signed release workflow → TestFlight / Play internal testing (needs developer accounts).
+- [x] iOS: signed build → TestFlight from CI (section 3b; needs the ASC_* secrets).
+- [ ] Android: upload the signed AAB to Play internal testing from CI (needs a Play service account key).
 - [ ] **After 2.0.0 is live:** turn on the goodnight messages:
   `update completion_messages set is_active = true where 'sleep' = any(category);` (kept off so older app versions,
   which ignore the category, don't show "sleep well" during the day).
