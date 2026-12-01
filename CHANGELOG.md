@@ -4,7 +4,7 @@ All notable changes to Above Ground. Versions follow [Semantic Versioning](https
 MAJOR for changes that break saved data or flows, MINOR for new features, PATCH for fixes.
 The exact time each version went live is shown in the app under Settings → Last Updated.
 
-## Unreleased
+## 2.0.1 — 2026-12-01
 - Android release builds are signed in CI with the upload key (from GitHub secrets), producing a signed APK and
   AAB on every build.
 - Google Play policy: reminders use normal (inexact) scheduling, so the app no longer asks for the exact-alarm
