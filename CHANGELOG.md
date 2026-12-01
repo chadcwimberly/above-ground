@@ -53,6 +53,8 @@ A major release: sleep exercises, plus everything first planned as 1.10.0.
 - "Support Above Ground" now speaks of contributions: new intro text, a "Leave a Tip" button, and matching card,
   thank-you and website wording. The running-costs table is gone from this screen. All of it lives in `app_copy` (`support_cta` and
   `tip_card_button` are new).
+- Android release builds are signed in CI with the upload key (from GitHub secrets), producing a signed APK and
+  AAB on every build.
 - Settings shows a contact line with hello@aboveground.app (text and address live in `app_copy`).
 - Website tips: the live site uses the `web` tip rows, while deploy previews and local builds use new `web-test`
   rows holding Stripe test-mode links, so the tip flow can be tried without real payments.

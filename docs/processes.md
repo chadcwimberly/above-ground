@@ -143,6 +143,17 @@ costing a production deploy.)
 - **Deep links:** `aboveground://start?feeling=anxiety|depression|grounding` and `aboveground://help`. The website
   equivalents are `?start=…` and `?help`. Keep shortcuts, widgets and App Intents pointing at these.
 
+## 3a. Android signing
+
+- The upload key (`upload.jks`) is Chad's; only he holds the file. CI gets it from the GitHub secrets
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`) and `ANDROID_KEY_PASSWORD`.
+  Its SHA-256 fingerprint: `AB:89:F9:45:FD:4F:78:2B:C3:DD:5E:B6:42:98:62:39:61:4F:13:2A:3A:FF:3E:CB:9D:EC:0A:A9:7B:DD:06:DF`.
+- `android/app/build.gradle` signs release builds when `ANDROID_KEYSTORE_PATH` is set. The "Native builds" workflow
+  builds a signed APK + AAB (artifact `above-ground-android-signed`) on every run once the secrets exist, and prints
+  the signing fingerprint so it can be compared with the one above.
+- `android/app/src/main/assets/adi-registration.properties` holds the Android developer verification snippet for
+  `app.aboveground` (proof of package ownership; not secret). It's a one-time check per package and key; keep the file.
+
 ## 4. Previews and testing
 
 - **Every pull request** gets a comment, updated on each push, with:
