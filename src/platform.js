@@ -125,7 +125,9 @@ export async function scheduleReminders({ enabled, time, days }, messages, ask =
         id: 100 + d,
         title: 'Above Ground',
         body: pool[Math.floor(Math.random() * pool.length)].body,
-        schedule: { on: { weekday: d, hour, minute }, allowWhileIdle: true }
+        schedule: { on: { weekday: d, hour, minute }, allowWhileIdle: true },
+        // Gentle reminders don't need to-the-minute timing: no exact-alarm permission (Google Play policy).
+        isExactNotification: false
       }))
     });
     return true;

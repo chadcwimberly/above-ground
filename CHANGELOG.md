@@ -7,6 +7,11 @@ The exact time each version went live is shown in the app under Settings → Las
 ## Unreleased
 - Android release builds are signed in CI with the upload key (from GitHub secrets), producing a signed APK and
   AAB on every build.
+- Google Play policy: reminders use normal (inexact) scheduling, so the app no longer asks for the exact-alarm
+  permission; Health Connect's "why this permission" link opens the privacy policy; Settings, "Need more help?" and the
+  website remind people to talk with a healthcare professional for medical advice, diagnosis or treatment.
+- Privacy policy: Health Connect details (write-only mindfulness sessions, never read or sent), security, and how to
+  ask for deletion by email.
 
 ## 2.0.0 — 2026-11-25
 A major release: sleep exercises, plus everything first planned as 1.10.0.
