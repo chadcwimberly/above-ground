@@ -79,7 +79,12 @@ jobs:
           rm -f "$ANDROID_KEYSTORE_PATH"
           mkdir -p signed && cp android/app/build/outputs/apk/release/app-release.apk signed/above-ground-release.apk
           cp android/app/build/outputs/bundle/release/app-release.aab signed/above-ground-release.aab
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs signed/above-ground-release.apk | grep -i "SHA-256"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs signed/above-ground-release.apk | grep -i "SHA-256"
+          echo "Permissions in the release build (Google Play reviews these):"; "$BT/aapt2" dump permissions signed/above-ground-release.apk
+          if "$BT/aapt2" dump permissions signed/above-ground-release.apk | grep -q "SCHEDULE_EXACT_ALARM\|USE_EXACT_ALARM"; then
+            echo "::error::Exact-alarm permission is back in the release build (Google Play policy); remove it in AndroidManifest.xml"; exit 1
+          fi
           echo "built=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.signed.outputs.built == 'true'
