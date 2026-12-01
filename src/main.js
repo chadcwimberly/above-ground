@@ -397,7 +397,7 @@ function buildSettings(note = '') {
     ${data?.copy?.support_intro ? `<h2>Support Above Ground</h2><div class="opts"><button class="opt text" data-v="support">${esc(data.copy.support_cta || 'Support Above Ground')}</button></div>` : ''}
     <h2>Privacy</h2><div class="opts"><button class="opt text" data-v="privacy" ${online ? '' : 'disabled'}>Download or delete my data</button></div>
     ${online ? '' : '<p class="small tight">Sync and privacy tools need an internet connection.</p>'}
-    <p class="small">Above Ground offers support for everyday moments. It isn't a replacement for professional care.
+    <p class="small">Above Ground offers support for everyday moments. It isn't medical advice or a replacement for professional care: for medical advice, diagnosis or treatment, please talk with a healthcare professional.
       <button class="link" data-a="help">Need more help?</button></p>
     ${data?.copy?.contact_email ? `<h2>Contact</h2><p class="small tight">${esc(data.copy.contact_line || '')}
       <a href="mailto:${esc(data.copy.contact_email)}">${esc(data.copy.contact_email)}</a></p>` : ''}
@@ -781,7 +781,7 @@ function buildHelp() {
     ${countries.length ? `<label class="small country">Showing help for
       <select id="help-country">${countries.map(([c, n]) => `<option value="${esc(c)}" ${c === code ? 'selected' : ''}>${esc(n)}</option>`).join('')}
       <option value="*" ${here.length ? '' : 'selected'}>Another country</option></select></label>` : ''}
-    <p class="small">Above Ground offers support for everyday moments. It isn't a replacement for professional care.</p>`;
+    <p class="small">Above Ground offers support for everyday moments. It isn't medical advice or a replacement for professional care: for medical advice, diagnosis or treatment, please talk with a healthcare professional.</p>`;
 }
 // 116123 -> 116 123, 131114 -> 13 11 14; short codes (988) stay as they are.
 const fmtPhone = n => n.length === 6 && n.startsWith('13') ? `${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4)}` : n.length === 6 ? `${n.slice(0, 3)} ${n.slice(3)}` : n;

@@ -4,6 +4,15 @@ All notable changes to Above Ground. Versions follow [Semantic Versioning](https
 MAJOR for changes that break saved data or flows, MINOR for new features, PATCH for fixes.
 The exact time each version went live is shown in the app under Settings → Last Updated.
 
+## 2.0.1 — 2026-12-01
+- Android release builds are signed in CI with the upload key (from GitHub secrets), producing a signed APK and
+  AAB on every build.
+- Google Play policy: reminders use normal (inexact) scheduling, so the app no longer asks for the exact-alarm
+  permission; Health Connect's "why this permission" link opens the privacy policy; Settings, "Need more help?" and the
+  website remind people to talk with a healthcare professional for medical advice, diagnosis or treatment.
+- Privacy policy: Health Connect details (write-only mindfulness sessions, never read or sent), security, and how to
+  ask for deletion by email.
+
 ## 2.0.0 — 2026-11-25
 A major release: sleep exercises, plus everything first planned as 1.10.0.
 - After "I'm getting ready for sleep", a second question: "How can your sleep be improved?" with Physically

@@ -62,6 +62,35 @@ jobs:
         with:
           name: above-ground-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      # Signed release build (APK + AAB) with the upload key, once the four ANDROID_* secrets exist.
+      # The AAB is what Google Play takes for each release; the APK also serves Play's one-time ownership check.
+      - name: Signed release build
+        id: signed
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::notice::No Android signing secrets yet: skipping the signed build."; exit 0; fi
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
+          echo "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          (cd android && ./gradlew assembleRelease bundleRelease --no-daemon)
+          rm -f "$ANDROID_KEYSTORE_PATH"
+          mkdir -p signed && cp android/app/build/outputs/apk/release/app-release.apk signed/above-ground-release.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab signed/above-ground-release.aab
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs signed/above-ground-release.apk | grep -i "SHA-256"
+          echo "Permissions in the release build (Google Play reviews these):"; "$BT/aapt2" dump permissions signed/above-ground-release.apk
+          if "$BT/aapt2" dump permissions signed/above-ground-release.apk | grep -q "SCHEDULE_EXACT_ALARM\|USE_EXACT_ALARM"; then
+            echo "::error::Exact-alarm permission is back in the release build (Google Play policy); remove it in AndroidManifest.xml"; exit 1
+          fi
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.signed.outputs.built == 'true'
+        with:
+          name: above-ground-android-signed
+          path: signed/
 
   ios:
     runs-on: macos-latest
