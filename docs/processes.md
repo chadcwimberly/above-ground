@@ -167,15 +167,37 @@ costing a production deploy.)
   sign in there. Check the version label, the console, and that session events reach Supabase.
 - **Local checks in the sandbox:** `npm run build`, then `npx vite preview` with Playwright and route-mocked
   Supabase responses (there's no network to Supabase).
-- **Later:** once the developer accounts exist, add a signed release workflow (fastlane) that uploads to
-  TestFlight and Google Play internal testing.
+- **Store test builds:** each new version is uploaded to Google Play's closed track and TestFlight automatically
+  (section 5).
 
-## 5. Store release (not set up yet)
+## 5. Store releases (automatic uploads to test channels)
 
-Follow the publishing guide (https://claude.ai/artifact/Uov4eGeBoRhFziy9vH6qYk) and the implementation plan
-(https://claude.ai/artifact/C9RGxUSLoxMoAkqc1u1cGV). Chad publishes as an individual developer; a nonprofit is
-an optional later step. Build numbers come from `scripts/sync-native-version.mjs`
-(`BUILD_NUMBER` env or major·10000 + minor·100 + patch).
+`.github/workflows/release.yml` uploads every new version: on a push to `main` whose `package.json` version has no
+`vX.Y.Z` tag yet, it builds and uploads both apps, then tags the commit and creates a GitHub release. So shipping a
+version (section 1) is all it takes; never re-upload a version by hand.
+
+- **Android** → Google Play testing track `alpha` (the default closed track; set the repo variable `PLAY_TRACK`,
+  e.g. `internal`, to change it), with this version's CHANGELOG entry as release notes (first 500 characters).
+  Upload script: `.github/scripts/play-upload.mjs`. While the app has never been published, Play only accepts
+  draft releases, so the release waits in Play Console → Closed testing for Chad to roll out.
+- **iOS** → App Store Connect / TestFlight (archive, cloud signing, upload with `xcodebuild`). The workflow adds
+  `ITSAppUsesNonExemptEncryption = NO` (HTTPS only) to the build so TestFlight doesn't hold it for export compliance.
+- **Production stays manual (Chad):** Play Console → Promote release to Production; App Store Connect → pick the
+  build on the version page → Add for Review. The Play service account can't publish to production.
+- **Retry one platform:** Actions → Release → Run workflow → android or ios. Versions the store already has are
+  skipped. Build numbers come from `scripts/sync-native-version.mjs` (major·10000 + minor·100 + patch), so a new
+  upload always needs a version bump.
+- **Google Play access is keyless:** Google Cloud project `above-ground-releases` (number 875486685817) has a
+  Workload Identity pool `github` with provider `github-actions` (issuer `https://token.actions.githubusercontent.com`,
+  condition `assertion.repository == 'chadcwimberly/above-ground'`). It lets this repo act as the service account
+  `github-release@above-ground-releases.iam.gserviceaccount.com`, which Play Console → Users and permissions allows
+  to view the app and release to testing tracks only. No key file exists; nothing to rotate.
+- **Apple credentials (GitHub secrets):** `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the .p8 file's text) from an
+  App Store Connect team API key with the **Admin** role (cloud signing needs it), plus the repo variable
+  `APPLE_TEAM_ID`. Android uses the existing `ANDROID_*` signing secrets (section 3a).
+- Google requires an app's first Android build to be uploaded by hand in Play Console; after that, the workflow
+  handles uploads (it skips a version code Play already has).
+- Publishing guide: https://claude.ai/artifact/Uov4eGeBoRhFziy9vH6qYk. Chad publishes as an individual developer.
 
 ## 6. Secrets and accounts
 
@@ -229,7 +251,7 @@ Human Tasks doc: https://claude.ai/artifact/Uov4eGeBoRhFziy9vH6qYk. Keep it in s
 - [ ] Universal Links / App Links for `aboveground.app/sync` (needs the Apple Team ID and the Play app-signing SHA-256).
 - [x] Sync code (12 words + QR) and delete-my-data (1.7.0).
 - [x] Tip jar (1.8.0). Goes live per platform once the store products / web payment links exist (see below).
-- [ ] Signed release workflow → TestFlight / Play internal testing (needs developer accounts).
+- [x] Release workflow → Google Play testing track + TestFlight (section 5).
 - [ ] **After 2.0.0 is live:** turn on the goodnight messages:
   `update completion_messages set is_active = true where 'sleep' = any(category);` (kept off so older app versions,
   which ignore the category, don't show "sleep well" during the day).
