@@ -82,7 +82,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle }   # cache: fewer Maven Central downloads (429s)
       - run: npm ci
       - run: npm run native
       - name: Build the signed app bundle
@@ -135,18 +135,27 @@ jobs:
         run: |
           missing=""; for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM; do [ -z "${!v}" ] && missing="$missing $v"; done
           if [ -n "$missing" ]; then echo "::error::Missing Apple settings:$missing (see docs/processes.md section 5)"; exit 1; fi
-          mkdir -p "$RUNNER_TEMP/keys" && printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+          # Pasted secrets often carry a stray space or line break: strip whitespace, then check the shapes
+          # (Key ID: 10 letters/digits; Issuer ID: a UUID; .p8: a PEM private key). Values are never printed.
+          KEY_ID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+          ISSUER=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
+          TEAM=$(printf '%s' "$TEAM" | tr -d '[:space:]')
+          bad=""
+          [[ "$KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || bad="$bad ASC_KEY_ID(should be only the 10-character Key ID, ${#KEY_ID} characters found)"
+          [[ "$ISSUER" =~ ^[0-9a-fA-F-]{36}$ ]] || bad="$bad ASC_ISSUER_ID(should be only the Issuer ID UUID, ${#ISSUER} characters found)"
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || bad="$bad APPLE_TEAM_ID"
+          printf '%s' "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY" || bad="$bad ASC_KEY_P8(should be the whole .p8 file text)"
+          if [ -n "$bad" ]; then echo "::error::Fix these GitHub settings:$bad"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/keys" && printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8"
+          { echo "ASC_KEY_ID_CLEAN=$KEY_ID"; echo "ASC_ISSUER_CLEAN=$ISSUER"; echo "TEAM_CLEAN=$TEAM"; } >> "$GITHUB_ENV"
       - name: Declare standard encryption only (HTTPS), so TestFlight doesn't hold builds for export compliance
         run: |
           P=ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$P" 2>/dev/null \
             || /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$P"
       - name: Archive, sign and upload to App Store Connect
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          TEAM: ${{ vars.APPLE_TEAM_ID }}
         run: |
+          ASC_KEY_ID=$ASC_KEY_ID_CLEAN; ASC_ISSUER_ID=$ASC_ISSUER_CLEAN; TEAM=$TEAM_CLEAN
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
                 -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
