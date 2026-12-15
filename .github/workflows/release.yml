@@ -1,0 +1,190 @@
+# Uploads each new app version to the stores' test channels:
+#
+#   Android -> Google Play testing track (default: the closed track "alpha"; PLAY_TRACK repo variable overrides)
+#   iOS     -> App Store Connect / TestFlight
+#
+# Runs on every push to main, but only does work when package.json has a version with no "vX.Y.Z" tag yet,
+# so each version is uploaded once. Production stays a manual step for Chad: "Promote release" in Play Console
+# and "Add for Review" in App Store Connect. Run it by hand (Actions -> Release -> Run workflow) to retry one
+# platform; it skips anything the store already has.
+#
+# Credentials (see docs/processes.md section 5):
+#   Google Play: keyless. GitHub's OIDC token is exchanged through Workload Identity Federation in the Google Cloud
+#                project above-ground-releases for the service account below, which Play Console lets release to
+#                testing tracks only. No key file exists.
+#   Apple:       secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API key, Admin role, so Xcode can
+#                manage signing certificates in the cloud) and the repo variable APPLE_TEAM_ID.
+#   Android:     the existing ANDROID_* signing secrets (upload key).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which platforms to upload
+        type: choice
+        options: [both, android, ios]
+        default: both
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # create the version tag and GitHub release
+  id-token: write   # keyless sign-in to Google Cloud
+
+env:
+  PACKAGE_NAME: app.aboveground
+  GCP_PROVIDER: projects/875486685817/locations/global/workloadIdentityPools/github/providers/github-actions
+  GCP_SERVICE_ACCOUNT: github-release@above-ground-releases.iam.gserviceaccount.com
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+      notes: ${{ steps.v.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "v$VERSION is already tagged: nothing to release."; echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Store release notes: this version's CHANGELOG entry as plain text, within Play's 500-character limit.
+          NOTES=$(node -e '
+            const t = require("fs").readFileSync("CHANGELOG.md", "utf8");
+            const m = t.split(/^## /m).find(s => s.startsWith(process.argv[1] + " "));
+            let n = (m ? m.split("\n").slice(1).join("\n") : "Bug fixes and improvements.")
+              .replace(/`([^`]*)`/g, "$1").replace(/\*\*/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+              .replace(/\n {2,}/g, " ").trim();
+            if (n.length > 500) n = n.slice(0, 497).replace(/\s+\S*$/, "") + "…";
+            process.stdout.write(Buffer.from(n).toString("base64"));
+          ' "$VERSION")
+          echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'ios')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run native
+      - name: Build the signed app bundle
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::Android signing secrets are missing."; exit 1; fi
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
+          echo "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          (cd android && ./gradlew bundleRelease --no-daemon)
+          rm -f "$ANDROID_KEYSTORE_PATH"
+      - uses: google-github-actions/auth@v2
+        id: gcp
+        with:
+          workload_identity_provider: ${{ env.GCP_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Upload to Google Play
+        env:
+          TOKEN: ${{ steps.gcp.outputs.access_token }}
+          TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NOTES_B64: ${{ needs.prepare.outputs.notes }}
+        run: node .github/scripts/play-upload.mjs android/app/build/outputs/bundle/release/app-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: above-ground-${{ needs.prepare.outputs.version }}.aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+
+  ios:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'android')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run native
+      - name: Check the Apple credentials
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          missing=""; for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM; do [ -z "${!v}" ] && missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing Apple settings:$missing (see docs/processes.md section 5)"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/keys" && printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Declare standard encryption only (HTTPS), so TestFlight doesn't hold builds for export compliance
+        run: |
+          P=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$P" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$P"
+      - name: Archive, sign and upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" "${AUTH[@]}" archive
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          set +e
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" 2>&1 | tee export.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ] && grep -qiE "already been (used|uploaded)|redundant binary upload|bundle version must be higher" export.log; then
+            echo "::notice::App Store Connect already has this build number: skipping the upload."; status=0
+          fi
+          rm -rf "$RUNNER_TEMP/keys"
+          exit $status
+
+  tag:
+    needs: [prepare, android, ios]
+    if: needs.prepare.outputs.release == 'true' && github.event_name == 'push' && needs.android.result == 'success' && needs.ios.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tag the version and publish a GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NOTES_B64: ${{ needs.prepare.outputs.notes }}
+        run: |
+          echo "$NOTES_B64" | base64 --decode > notes.md
+          printf '\n\nUploaded to Google Play (testing) and TestFlight.' >> notes.md
+          gh release create "v$VERSION" --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Above Ground $VERSION" --notes-file notes.md
