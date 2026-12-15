@@ -194,7 +194,14 @@ version (section 1) is all it takes; never re-upload a version by hand.
   to view the app and release to testing tracks only. No key file exists; nothing to rotate.
 - **Apple credentials (GitHub secrets):** `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the .p8 file's text) from an
   App Store Connect team API key with the **Admin** role (cloud signing needs it), plus the repo variable
-  `APPLE_TEAM_ID`. Android uses the existing `ANDROID_*` signing secrets (section 3a).
+  `APPLE_TEAM_ID` (BR5Q47PSAA). Paste each secret alone: the Key ID (10 characters), the Issuer ID (UUID), and the
+  whole .p8 file including its BEGIN/END lines; the workflow checks their shape before building. Android uses the
+  existing `ANDROID_*` signing secrets (section 3a).
+- **iOS signing needs one registered device.** Automatic signing archives with a development profile, which Apple
+  only issues when the team has a device under Certificates, IDs & Profiles → Devices (Chad's iPhone). The export
+  step re-signs for the App Store.
+- **Mac runners:** iOS builds run on `macos-15-intel` (GitHub's Apple-silicon pool often queues 15 minutes and then
+  cancels). The repo variable `IOS_RUNNER` overrides it, e.g. `macos-latest`.
 - Google requires an app's first Android build to be uploaded by hand in Play Console; after that, the workflow
   handles uploads (it skips a version code Play already has).
 - Publishing guide: https://claude.ai/artifact/Uov4eGeBoRhFziy9vH6qYk. Chad publishes as an individual developer.
