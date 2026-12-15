@@ -119,9 +119,14 @@ jobs:
   ios:
     needs: prepare
     if: needs.prepare.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'android')
-    runs-on: macos-latest
+    # IOS_RUNNER repo variable picks the Mac image (default macos-15-intel: GitHub's Apple-silicon Macs often queue
+    # for 15+ minutes and then cancel, while the Intel pool usually starts right away).
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - run: xcodebuild -version
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
